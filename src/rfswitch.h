@@ -30,6 +30,18 @@
 #define RFSWITCH_NUM_THERM    3
 #define RFSWITCH_THERM0_GPIO  26
 
+// External noise source control line (y-factor bench: an external noise
+// source on the switch's Spare 2 port, selected as RFSP2). Independent of
+// the path address: the host sets it with {"ext_ns": 0|1} and the status
+// reports the pin level as "ext_ns". LOW = source OFF (failsafe: a
+// rebooted or dead pico leaves the external source off), HI = ON. A plain
+// 3.3 V logic output: drive the source's control input through a
+// transistor stage if it needs more (many noise sources need +28 V), and
+// power the source with or before this pico (README "Power Order").
+#define RFSWITCH_GPIO_EXT_NS  16
+#define RFSWITCH_EXT_NS_OFF   0
+#define RFSWITCH_EXT_NS_ON    1
+
 // Burned path table, for reference; firmware logic only needs the
 // RFSWITCH_NUM_PATHS bound. Names mirror PicoRFSwitch.PATHS in picohost.
 typedef enum {

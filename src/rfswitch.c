@@ -28,6 +28,10 @@ void rfswitch_init(uint8_t app_id) {
         // GP26..GP28 are always ADC-capable; adc_input == i by layout.
         (void)adc_channel_init(RFSWITCH_THERM0_GPIO + i, &adc_input);
     }
+    // External noise source: boot OFF (the failsafe level).
+    gpio_init(RFSWITCH_GPIO_EXT_NS);
+    gpio_set_dir(RFSWITCH_GPIO_EXT_NS, GPIO_OUT);
+    gpio_put(RFSWITCH_GPIO_EXT_NS, RFSWITCH_EXT_NS_OFF);
 }
 
 
@@ -65,6 +69,16 @@ void rfswitch_server(uint8_t app_id, const char *json_str) {
             }
         }
     }
+    // External noise source control line: exact 0 or 1 only; anything
+    // else (missing, non-number, other values) is ignored. Independent
+    // of sw_state, so one command may carry either or both.
+    cJSON *ext_ns_json = cJSON_GetObjectItem(root, "ext_ns");
+    if (ext_ns_json && cJSON_IsNumber(ext_ns_json)) {
+        double v = cJSON_GetNumberValue(ext_ns_json);
+        if (v == 0.0 || v == 1.0) {
+            gpio_put(RFSWITCH_GPIO_EXT_NS, v == 1.0);
+        }
+    }
     cJSON_Delete(root);
 }
 
@@ -77,14 +91,15 @@ void rfswitch_status(uint8_t app_id) {
     for (uint i = 0; i < RFSWITCH_NUM_THERM; i++) {
         volt_therm[i] = adc_read_avg_voltage(i);
     }
-    send_json(7,
+    send_json(8,
         KV_STR, "sensor_name", "rfswitch",
         KV_STR, "status", "update",
         KV_INT, "app_id", app_id,
         KV_INT, "sw_state", reported,
         KV_FLOAT, "volt_therm0", volt_therm[0],
         KV_FLOAT, "volt_therm1", volt_therm[1],
-        KV_FLOAT, "volt_therm2", volt_therm[2]
+        KV_FLOAT, "volt_therm2", volt_therm[2],
+        KV_INT, "ext_ns", (int)gpio_get(RFSWITCH_GPIO_EXT_NS)
     );
 }
 

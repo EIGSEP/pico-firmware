@@ -571,6 +571,11 @@ class PicoRFSwitch(PicoDevice):
             self._base_redis_handler = self.redis_handler
             self.redis_handler = self._rfswitch_redis_handler
 
+    # Pin levels driven on the rfswitch pico's external noise source
+    # control GPIO (RFSWITCH_GPIO_EXT_NS in src/rfswitch.h). LOW/0 = OFF
+    # is the failsafe: a rebooted or dead pico leaves the source off.
+    EXT_NOISE_STATES = {"OFF": 0, "ON": 1}
+
     def _rfswitch_redis_handler(self, data):
         """Add sw_state_name and fan the PCB thermistors into their own stream.
 
@@ -581,6 +586,11 @@ class PicoRFSwitch(PicoDevice):
         removed); the thermistors are re-published on a separate
         ``rfswitch_therm`` stream carrying raw volts + host-derived degrees
         C — the same two-publish fan-out as PicoLidar -> system_current.
+        The external noise source control level ``ext_ns`` is likewise
+        moved to its own ``ext_noise`` stream (``ext_ns`` raw plus
+        ``ext_ns_name`` ``"OFF"``/``"ON"``, ``None`` if unmapped): the
+        switch-state stream is reduced to the bare state name per
+        integration, so a field on it would not reach the files.
 
         * ``SW_STATE_UNKNOWN`` maps to ``"UNKNOWN"`` — switch is mid-transition.
         * A known state integer maps to its path name.
@@ -597,6 +607,7 @@ class PicoRFSwitch(PicoDevice):
         volts = [
             data.pop(f"volt_therm{i}", None) for i in range(self.THERM_NUM)
         ]
+        ext_ns = data.pop("ext_ns", None)
         self._base_redis_handler(data)
         if any(v is not None for v in volts):
             therm = {"sensor_name": "rfswitch_therm", "status": "update"}
@@ -604,6 +615,16 @@ class PicoRFSwitch(PicoDevice):
                 therm[f"volt_therm{i}"] = v
                 therm[f"temp_therm{i}"] = self._therm_temp_c(v)
             self._base_redis_handler(therm)
+        if ext_ns is not None:
+            name_by_level = {v: k for k, v in self.EXT_NOISE_STATES.items()}
+            self._base_redis_handler(
+                {
+                    "sensor_name": "ext_noise",
+                    "status": "update",
+                    "ext_ns": ext_ns,
+                    "ext_ns_name": name_by_level.get(ext_ns),
+                }
+            )
 
     def switch(self, state: str) -> None:
         """
@@ -638,6 +659,37 @@ class PicoRFSwitch(PicoDevice):
             ) from e
         self.send_command({"sw_state": s})
         self.logger.info(f"Switched to {state}.")
+
+    def set_ext_noise(self, state):
+        """Drive the external noise source control line.
+
+        Returns once the command is delivered; the firmware echoes the
+        pin level as ``ext_ns``, published on the ``ext_noise`` stream
+        (with ``ext_ns_name``), so callers that need confirmation poll
+        Redis.
+
+        Parameters
+        ----------
+        state : str
+            ``"OFF"`` (pin LOW — the failsafe) or ``"ON"`` (pin HI). See
+            :attr:`EXT_NOISE_STATES`.
+
+        Raises
+        ------
+        ValueError
+            If ``state`` is not a valid state name.
+        ConnectionError
+            If the device is not connected or the write failed.
+        """
+        try:
+            level = self.EXT_NOISE_STATES[state]
+        except (KeyError, TypeError) as e:
+            raise ValueError(
+                f"Invalid external noise state '{state}'. Valid: "
+                f"{list(self.EXT_NOISE_STATES)}"
+            ) from e
+        self.send_command({"ext_ns": level})
+        self.logger.info(f"External noise source set to {state}.")
 
 
 class PicoTempCtrl(PicoDevice):

@@ -381,6 +381,72 @@ class TestRFSwitchRedisHandler:
             switch.disconnect()
 
 
+class TestRFSwitchExtNoise:
+    """External noise source control line: set_ext_noise and the
+    ext_noise stream fanned out of the switch-state line."""
+
+    def test_set_ext_noise_drives_emulator(self):
+        switch = DummyPicoRFSwitch("/dev/dummy")
+        cadence = switch.EMULATOR_CADENCE_MS
+        try:
+            switch.set_ext_noise("ON")
+            wait_for_condition(
+                lambda: switch.last_status.get("ext_ns") == 1,
+                cadence_ms=cadence,
+                max_cycles=10,
+            )
+            switch.set_ext_noise("OFF")
+            wait_for_condition(
+                lambda: switch.last_status.get("ext_ns") == 0,
+                cadence_ms=cadence,
+                max_cycles=10,
+            )
+        finally:
+            switch.disconnect()
+
+    def test_set_ext_noise_invalid_raises(self):
+        switch = DummyPicoRFSwitch("/dev/dummy")
+        try:
+            with pytest.raises(ValueError, match="Invalid external noise"):
+                switch.set_ext_noise("on")  # case-sensitive
+            with pytest.raises(ValueError, match="Invalid external noise"):
+                switch.set_ext_noise(1)
+        finally:
+            switch.disconnect()
+
+    def test_ext_ns_fans_into_own_stream(self):
+        switch = DummyPicoRFSwitch("/dev/dummy")
+        try:
+            published = []
+            switch._base_redis_handler = lambda d: published.append(dict(d))
+            switch._rfswitch_redis_handler(
+                {
+                    "sensor_name": "rfswitch",
+                    "status": "update",
+                    "app_id": 5,
+                    "sw_state": switch.PATHS["RFSP2"],
+                    "volt_therm0": 2.5,
+                    "volt_therm1": 2.5,
+                    "volt_therm2": 2.5,
+                    "ext_ns": 1,
+                }
+            )
+            assert [p["sensor_name"] for p in published] == [
+                "rfswitch",
+                "rfswitch_therm",
+                "ext_noise",
+            ]
+            assert "ext_ns" not in published[0]  # switch line stays pure
+            assert published[2] == {
+                "sensor_name": "ext_noise",
+                "status": "update",
+                "ext_ns": 1,
+                "ext_ns_name": "ON",
+            }
+        finally:
+            switch.disconnect()
+
+
 class TestRFSwitchThermistorFanout:
     """The three PCB thermistors fan out of the switch-state line into a
     separate rfswitch_therm stream (mirrors PicoLidar -> system_current),

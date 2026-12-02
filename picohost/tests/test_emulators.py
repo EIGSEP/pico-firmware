@@ -912,6 +912,7 @@ class TestRFSwitchEmulator:
             "volt_therm0",
             "volt_therm1",
             "volt_therm2",
+            "ext_ns",
         }
         assert set(status.keys()) == expected_keys
 
@@ -1073,6 +1074,46 @@ class TestLidarStatusTypes:
         assert isinstance(status["app_id"], int)
         assert isinstance(status["distance_m"], float)
         assert isinstance(status["current_voltage"], float)
+
+
+class TestRFSwitchEmulatorExtNoise:
+    """External noise source control line — mirrors src/rfswitch.c.
+
+    GPIO 16 LOW/0 = OFF (boot/failsafe), HI/1 = ON, set with
+    {"ext_ns": 0|1} independently of sw_state.
+    """
+
+    def test_boots_off(self):
+        emu = RFSwitchEmulator(settle_ms=0)
+        assert emu.get_status()["ext_ns"] == RFSwitchEmulator.EXT_NS_OFF
+
+    def test_command_sets_on_and_back(self):
+        emu = RFSwitchEmulator(settle_ms=0)
+        emu.server({"ext_ns": 1})
+        assert emu.get_status()["ext_ns"] == 1
+        emu.server({"ext_ns": 0})
+        assert emu.get_status()["ext_ns"] == 0
+
+    def test_invalid_values_ignored(self):
+        emu = RFSwitchEmulator(settle_ms=0)
+        emu.server({"ext_ns": 1})
+        for bad in (2, -1, 0.5, "ON", True, None):
+            emu.server({"ext_ns": bad})
+            assert emu.get_status()["ext_ns"] == 1
+
+    def test_independent_of_sw_state(self):
+        emu = RFSwitchEmulator(settle_ms=0)
+        emu.server({"sw_state": 0x0F, "ext_ns": 1})
+        status = emu.get_status()
+        assert (status["sw_state"], status["ext_ns"]) == (0x0F, 1)
+        emu.server({"sw_state": 0x00})
+        assert emu.get_status()["ext_ns"] == 1
+
+    def test_init_resets_to_off(self):
+        emu = RFSwitchEmulator(settle_ms=0)
+        emu.server({"ext_ns": 1})
+        emu.init()
+        assert emu.get_status()["ext_ns"] == 0
 
 
 class TestRFSwitchStatusTypes:

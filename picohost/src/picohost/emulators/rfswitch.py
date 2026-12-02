@@ -27,7 +27,9 @@ class RFSwitchEmulator(PicoEmulator):
 
     Status also carries volt_therm0/1/2, the raw averaged ADC voltages
     of the three PCB thermistors (conversion to temperature happens
-    host-side).
+    host-side), and ``ext_ns``, the level of the external noise source
+    control GPIO (0 = OFF, the boot/failsafe level; 1 = ON), set with
+    ``{"ext_ns": 0|1}`` independently of ``sw_state``.
     """
 
     SW_STATE_UNKNOWN = -1
@@ -41,6 +43,9 @@ class RFSwitchEmulator(PicoEmulator):
     # midpoint. (Was 1.65, chosen for a 3.3 V midpoint before the 5 V rail
     # was confirmed.)
     DEFAULT_THERM_VOLTS = 2.5
+    # Mirrors RFSWITCH_EXT_NS_OFF / RFSWITCH_EXT_NS_ON in src/rfswitch.h.
+    EXT_NS_OFF = 0
+    EXT_NS_ON = 1
 
     def __init__(self, app_id=5, settle_ms=None, **kwargs):
         self.settle_ms = (
@@ -52,6 +57,7 @@ class RFSwitchEmulator(PicoEmulator):
         self.volt_therm = [self.DEFAULT_THERM_VOLTS] * self.NUM_THERM
         self.commanded_state = 0
         self.reported_state = 0
+        self.ext_ns = self.EXT_NS_OFF
         if self.settle_ms > 0:
             self.in_transition = True
             self._transition_end = time.monotonic() + self.settle_ms / 1000.0
@@ -60,6 +66,15 @@ class RFSwitchEmulator(PicoEmulator):
             self._transition_end = time.monotonic()
 
     def server(self, cmd):
+        # Mirrors rfswitch_server: the ext_ns key is handled on its own,
+        # exact 0/1 numbers only (bools are cJSON_True/False, rejected).
+        ext = cmd.get("ext_ns")
+        if (
+            not isinstance(ext, bool)
+            and isinstance(ext, (int, float))
+            and ext in (0, 1)
+        ):
+            self.ext_ns = int(ext)
         if "sw_state" not in cmd:
             return
         raw = cmd["sw_state"]
@@ -101,4 +116,5 @@ class RFSwitchEmulator(PicoEmulator):
             "volt_therm0": float(self.volt_therm[0]),
             "volt_therm1": float(self.volt_therm[1]),
             "volt_therm2": float(self.volt_therm[2]),
+            "ext_ns": self.ext_ns,
         }

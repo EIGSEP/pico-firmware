@@ -327,6 +327,7 @@ class TestDeviceHandlersCoerce:
             dev.disconnect()
         published = dict(writer.received)
         assert set(published) == {"rfswitch", "rfswitch_therm"}
+        # No ext_ns in this payload, so no ext_noise publish.
         therm = published["rfswitch_therm"]
         for i in range(3):
             assert isinstance(therm[f"volt_therm{i}"], float), i

@@ -95,6 +95,7 @@ RFSWITCH_FIELDS = {
     "volt_therm0",
     "volt_therm1",
     "volt_therm2",
+    "ext_ns",
 }
 
 

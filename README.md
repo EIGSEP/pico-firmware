@@ -268,8 +268,10 @@ The RF switch PCB holds the signal-path lookup table in two AT28BV64B EEPROMs dr
 | Thermistor 0 | 26 (ADC0) | `volt_therm0` |
 | Thermistor 1 | 27 (ADC1) | `volt_therm1` |
 | Thermistor 2 | 28 (ADC2) | `volt_therm2` |
+| External noise source control | 16 | `ext_ns` (0 = OFF, boot/failsafe; 1 = ON) |
 
 - ⚠️ **Power order**: power the switch board before the Pico, and never leave the Pico running into an unpowered board — see [Power Order](#power-order-all-apps). Series resistors (1–4.7 kΩ) on GP8/10/12/14/15 are recommended.
+- **External noise source control** (GPIO 16, y-factor bench): set with `{"ext_ns": 0|1}` independently of the path, via `PicoRFSwitch.set_ext_noise("OFF"|"ON")`. The host publishes it on its own `ext_noise` stream (`ext_ns`, `ext_ns_name`). It boots LOW (source off). It is a 3.3 V logic output: drive the source's control input through a transistor stage if it needs more (many noise sources need +28 V).
 - Addresses ≥ 16 are unused on the chips and rejected by the firmware. Path name → address mapping lives in `PicoRFSwitch.PATHS` (picohost) and the `rf_path_t` enum in `src/rfswitch.h`.
 - **Table source of truth**: the [eeprom_api](https://github.com/EIGSEP/eeprom_api) repo — `program_paths/program_paths.c` defines and burns the table; the seated chips are the physical ground truth (`test_paths.uf2` read-back verifies them).
 - **Burned-table version**: eeprom_api commit `8681ed8`. Update this hash whenever the chips are reburned and re-verified.
